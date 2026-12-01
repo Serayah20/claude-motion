@@ -51,7 +51,7 @@ const beats = () => {
   const tl = JSON.parse(fs.readFileSync(timelinePath, 'utf8'));
   const out = [];
   const walk = (v, key) => {
-    if (key === 'fps' || key === 'duration') return;
+    if (['fps', 'duration', 'width', 'height', 'layout'].includes(key)) return;
     if (typeof v === 'number') out.push(v);
     else if (Array.isArray(v)) v.forEach((x) => walk(x));
     else if (v && typeof v === 'object') Object.entries(v).forEach(([k, x]) => walk(x, k));
