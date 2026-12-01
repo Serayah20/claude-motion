@@ -36,6 +36,7 @@ When the idea is a simulation (agents, particles, a machine the camera flies thr
 | `python3 -m sfx --list` | sound generators and what each is for |
 | `python3 -m sfx sfx/cues/<name>.py` | render a cue sheet → mastered WAV (−14 LUFS) |
 | `npm run wave -- <wav or mp4> --timeline <json>` | waveform with beat markers + loudness check |
+| `npm run webaudio -- sfx/web/cues/<name>.js` | render a Web Audio cue sheet (soft sine/triangle voices, lowpass, convolver reverb) → WAV via headless Chromium |
 | `npm run typecheck` | TypeScript check |
 
 Mux picture and sound:

@@ -86,6 +86,10 @@ node scripts/wave.mjs out/effort.mp4     # loudness of what you'll actually post
 
 In `out/wave.png` every coral line is a timeline beat. Each transient should sit on a line or a hair after it. A hit between lines means a hardcoded time or a stale WAV. Pass `--timeline` for a video with its own timeline file.
 
+## Web Audio voices
+
+For soft, warm UI sounds (app-style pops, marimba ticks, arpeggios) use `sfx/web/sounds.js`: every voice is a sine plus a quiet triangle an octave up, through a 2–3 kHz lowpass, with smooth attack/release and a shared convolver reverb built from decaying noise. The same functions run in a live `AudioContext`. A cue sheet is an ES module (`sfx/web/cues/<name>.js`) exporting `TIMELINE`, `OUT`, `VOLUME` and `score(ctx, out, tl)`; render it with `npm run webaudio -- <cue>`. There is no loudness mastering on this path: `VOLUME` is the master gain, so check the result with `npm run wave`.
+
 ## Optional: generated audio
 
 For voiceover or sounds you can't synthesize, the ElevenLabs MCP (see `.mcp.json.example`) can generate files into `public/`. Place them with `<Audio src={staticFile(...)} />` inside a `<Sequence from={beat * FPS}>`.

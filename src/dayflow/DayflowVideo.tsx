@@ -1,7 +1,7 @@
 import '@fontsource-variable/plus-jakarta-sans';
 import React, {useEffect, useState} from 'react';
 import {AbsoluteFill, continueRender, delayRender, useCurrentFrame} from 'remotion';
-import {clamp01, easeIn, easeInOut, easeOut, lerp, prog, sp} from '../lib';
+import {clamp01, easeInOut, easeOut, lerp, prog, sp} from '../lib';
 import {Grain, Mask, Roll} from '../components/primitives';
 import {Broom, Clock, Dumbbell, Lockup, Pot, RepeatIcon, Star} from './ui';
 import {D, DF, FPS, H, TL, W} from './theme';
@@ -67,17 +67,18 @@ export const DayflowVideo: React.FC = () => {
   const addTimes = [...s2.cards, s2.add];
 
   // ---- scene 1 + 5: lockup
-  const exit1 = prog(t, s1.exit, s1.exit + 0.4, easeIn);
+  const exit1 = prog(t, s1.exit, s1.exit + 0.6, easeInOut);
   const endK = prog(t, s5.logo, s5.logo + 0.8, easeOut);
   const showEnd = t >= s5.logo;
   const iconK = showEnd ? sp(frame, s5.logo, POP, FPS) : sp(frame, s1.logo - 0.25, POP, FPS);
   const wordK = showEnd ? endK : prog(t, s1.logo + 0.05, s1.logo + 0.75, easeOut);
   const tagAt = s5.logo + 0.1;
   const lockOut = showEnd ? 0 : exit1;
+  const endIn = showEnd ? prog(t, s5.logo, s5.logo + 0.55, easeOut) : 1;
   const urlK = sp(frame, s5.url, POP, FPS);
 
   // ---- app ui
-  const appOut = prog(t, s5.exit, s5.exit + 0.35, easeIn);
+  const appOut = prog(t, s5.exit, s5.exit + 0.55, easeInOut);
   const headK = sp(frame, s2.header, HEAVY, FPS);
   const barK = sp(frame, s2.bar, HEAVY, FPS);
   const done = ticks.map((x) => prog(t, x, x + 0.45, easeOut));
@@ -109,13 +110,13 @@ export const DayflowVideo: React.FC = () => {
       />
 
       {/* lockup: intro and end card share it */}
-      {(t < s1.exit + 0.45 || showEnd) && (
+      {(t < s1.exit + 0.65 || showEnd) && (
         <AbsoluteFill
           style={{
             alignItems: 'center',
             justifyContent: 'center',
-            transform: `translateY(${-160 * lockOut - 60}px)`,
-            opacity: 1 - lockOut,
+            transform: `translateY(${-200 * lockOut - 60}px) scale(${1 - 0.08 * lockOut - 0.04 * (1 - endIn)})`,
+            opacity: (showEnd ? 1 : 1 - prog(t, s1.exit, s1.exit + 0.38, easeInOut)) * endIn,
           }}
         >
           <Lockup iconK={iconK} wordK={wordK} />
@@ -151,13 +152,13 @@ export const DayflowVideo: React.FC = () => {
       )}
 
       {/* app */}
-      {t >= s2.header - 0.05 && t < s5.exit + 0.36 && (
-        <AbsoluteFill style={{transform: `translateY(${appOut * 120}px)`, opacity: 1 - appOut}}>
+      {t >= s2.header - 0.05 && t < s5.exit + 0.56 && (
+        <AbsoluteFill style={{transform: `translateY(${appOut * 60}px) scale(${1 - 0.05 * appOut})`, opacity: 1 - appOut}}>
           {/* caption */}
           {caps.map((c, i) => {
             const next = caps[i + 1];
-            const k = prog(t, c.at, c.at + 0.7, easeOut);
-            const out = next ? prog(t, next.at - 0.06, next.at + 0.3, easeIn) : 0;
+            const k = prog(t, c.at + 0.04, c.at + 0.74, easeOut);
+            const out = next ? prog(t, next.at - 0.26, next.at + 0.04, easeInOut) : 0;
             if (k <= 0 || out >= 1) return null;
             return (
               <div
@@ -231,7 +232,7 @@ export const DayflowVideo: React.FC = () => {
             let op = 0;
             let sc = 1;
             if (i < s2.cards.length) {
-              const k = sp(frame, s2.cards[i], {damping: 15, stiffness: 160, mass: 0.8}, FPS);
+              const k = sp(frame, s2.cards[i], {damping: 18, stiffness: 150, mass: 0.85}, FPS);
               y = slot + (1 - k) * 70;
               op = Math.min(1, k * 1.5);
             } else {
