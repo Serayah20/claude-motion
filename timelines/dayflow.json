@@ -1,0 +1,45 @@
+{
+  "fps": 60,
+  "duration": 10.0,
+  "s1": {
+    "logo": 0.0,
+    "exit": 1.0
+  },
+  "s2": {
+    "caption": 1.45,
+    "header": 1.4,
+    "cards": [
+      1.6,
+      1.78
+    ],
+    "bar": 1.7,
+    "typeStart": 2.1,
+    "typeEnd": 2.76,
+    "add": 2.86
+  },
+  "s3": {
+    "caption": 3.4,
+    "ticks": [
+      3.7,
+      4.2,
+      4.72
+    ]
+  },
+  "s4": {
+    "caption": 5.7,
+    "sheet": 5.72,
+    "stats": [
+      6.0,
+      6.1,
+      6.2
+    ],
+    "chart": 6.35,
+    "today": 6.7,
+    "yesterday": 6.95
+  },
+  "s5": {
+    "exit": 8.1,
+    "logo": 8.4,
+    "url": 8.75
+  }
+}
