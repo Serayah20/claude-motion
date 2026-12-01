@@ -10,7 +10,13 @@ export type EffectsTimeline = {
   layout: {
     grade?: {contrast: number; saturate: number; brightness: number; warmth: number};
     spotlight?: {cx: number; cy: number; rx: number; ry: number};
+    captions?: {y: number; size: number};
+    badge?: {y: number; h: number};
+    payout?: {y: number; w: number; queued: number; amount: number};
   };
+  captions?: {at: number; text: string; accent?: string}[];
+  badge?: {in: number};
+  payout?: {in: number; count: number; land: number};
   spotlight?: {in: number; settle: number; emphasis: number[]};
 };
 
