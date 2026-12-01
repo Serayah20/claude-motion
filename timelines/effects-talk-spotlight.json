@@ -5,14 +5,37 @@
   "height": 1280,
   "src": "effects/talk-spotlight.mp4",
   "voice": "public/effects/talk-spotlight-voice.wav",
-  "presets": ["spotlight"],
+  "presets": [
+    "grade",
+    "spotlight"
+  ],
   "layout": {
-    "face": {"x": 0.38, "y": 0.33, "w": 0.28, "h": 0.22},
-    "spotlight": {"cx": 0.52, "cy": 0.47, "rx": 0.36, "ry": 0.3}
+    "face": {
+      "x": 0.38,
+      "y": 0.33,
+      "w": 0.28,
+      "h": 0.22
+    },
+    "spotlight": {
+      "cx": 0.52,
+      "cy": 0.47,
+      "rx": 0.36,
+      "ry": 0.3
+    },
+    "grade": {
+      "contrast": 1.1,
+      "saturate": 1.12,
+      "brightness": 1.02,
+      "warmth": 0.14
+    }
   },
   "spotlight": {
     "in": 0,
     "settle": 0.65,
-    "emphasis": [3.2, 4.5, 6.15]
+    "emphasis": [
+      3.2,
+      4.5,
+      6.15
+    ]
   }
 }
