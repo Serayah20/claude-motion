@@ -1,0 +1,341 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Clipping explainer</title>
+<style>
+  @font-face { font-family: 'Inter'; src: url('assets/inter.woff2') format('woff2'); font-weight: 100 900; }
+  :root { --base: #0D0D0F; --accent: #17AE4E; }
+  html, body { margin: 0; background: #000; }
+  body { display: grid; place-items: center; min-height: 100vh; }
+  #stage { position: relative; width: 1080px; height: 1080px; overflow: hidden; background: var(--base);
+    font-family: 'Inter', system-ui, sans-serif; color: #fff; letter-spacing: -0.035em; }
+  .scene { position: absolute; inset: 0; display: none; }
+  .text { position: absolute; left: 60px; font-weight: 700; line-height: 1.04; }
+  .w { display: inline-block; overflow: hidden; vertical-align: bottom; padding: 0.04em 0.05em 0.14em; margin: -0.04em -0.05em -0.14em; }
+  .w > span { display: inline-block; will-change: transform; }
+  .phone { position: absolute; background: rgba(255,255,255,0.07); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.12); }
+  .screen { position: absolute; overflow: hidden; background: #fff; }
+  .screen img { position: absolute; left: 0; top: 0; display: block; transform-origin: 0 0; }
+  .mark { position: absolute; border: 3px solid var(--accent); border-radius: 14px; box-sizing: border-box; }
+  .scan { position: absolute; left: 0; right: 0; height: 70px; background: linear-gradient(180deg, rgba(23,174,78,0), rgba(23,174,78,0.22)); border-bottom: 2px solid var(--accent); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+// ─── Re-time to a voiceover by editing these numbers only (seconds). ───────────────
+// Scene `start`/`end` are absolute. Everything else inside a scene is relative to its start.
+// Words land one by one from `words`, `1 / wps` apart.
+const TIMINGS = {
+  wps: 2.5,
+  exit: 0.35,                                    // how long a scene takes to leave
+  s1:  {start: 0.0,  end: 4.4,  broke: -0.35, words: 1.5},   // "If" is already in on frame 0 (thumbnail)
+  s2:  {start: 4.4,  end: 7.5,  words: 0.1, names: 1.3},
+  s3:  {start: 7.5,  end: 10.3, morph: 0.0, words: 0.45},
+  s4:  {start: 10.3, end: 13.3, words: 0.1, highlight: 1.35},
+  s5:  {start: 13.3, end: 15.9, words: 0.1},
+  s6:  {start: 15.9, end: 20.2, morph: 0.0, words: 0.45, video: 0.3, scan: 2.9, marks: [3.25, 3.45, 3.65]},
+  s7:  {start: 20.2, end: 25.3, words: 0.1},
+  s8:  {start: 25.3, end: 28.3, words: 0.1, push: 1.3},
+  s9:  {start: 28.3, end: 32.0, words: 0.1, phone: 0.0, zoom: 1.9, ring: 2.95},
+  s10: {start: 32.0, end: 33.8, names: 0.1, fade: 1.2},
+};
+const DURATION = TIMINGS.s10.end;
+const FPS_SOURCE = 30;                           // the scroll recording's extracted frame rate
+const SCROLL = {from: 3.0, last: 180, count: 228};   // start 3.0 s into the recording, hold on frame 180
+// ─────────────────────────────────────────────────────────────────────────────────────
+
+const W = 1080, SAFE = 60, ACCENT = '#17AE4E';
+
+// cubic-bezier easing
+const bez = (x1, y1, x2, y2) => (x) => {
+  if (x <= 0) return 0; if (x >= 1) return 1;
+  let t = x;
+  for (let i = 0; i < 8; i++) {
+    const cx = 3 * x1 * t * (1 - t) ** 2 + 3 * x2 * t * t * (1 - t) + t ** 3 - x;
+    const dx = 3 * x1 * (1 - t) ** 2 + 6 * (x2 - x1) * t * (1 - t) + 3 * (1 - x2) * t * t;
+    if (Math.abs(dx) < 1e-6) break;
+    t -= cx / dx;
+  }
+  return 3 * y1 * t * (1 - t) ** 2 + 3 * y2 * t * t * (1 - t) + t ** 3;
+};
+const easeOut = bez(0.16, 1, 0.3, 1), easeIn = bez(0.6, 0, 0.9, 0.35), easeInOut = bez(0.65, 0, 0.35, 1);
+const clamp = (x) => Math.min(1, Math.max(0, x));
+const prog = (t, a, b, e = easeInOut) => e(clamp((t - a) / (b - a)));
+const lerp = (a, b, k) => a + (b - a) * k;
+
+const stage = document.getElementById('stage');
+const el = (tag, cls, parent, style = {}) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  Object.assign(e.style, style);
+  parent.appendChild(e);
+  return e;
+};
+const scene = () => el('div', 'scene', stage);
+
+/** A block of masked words. Returns word handles with their landing times. */
+function words(parent, text, {at, size, top, weight = 700, color = '#fff', accent = [], maxW = W - 2 * SAFE, left = SAFE, keep = [], lines}) {
+  const box = el('div', 'text', parent, {top: top + 'px', left: left + 'px', width: maxW + 'px', fontSize: size + 'px', fontWeight: weight, color});
+  const list = text.split(' ');
+  const out = [];
+  list.forEach((w, i) => {
+    const o = el('span', 'w', box);
+    const inner = el('span', '', o);
+    inner.textContent = w;
+    if (accent.includes(w)) inner.dataset.accent = '1';
+    out.push({o, inner, at: at + i / TIMINGS.wps, word: w, keep: keep.includes(w)});
+    if (lines && lines.includes(i + 1) && i < list.length - 1) el('br', '', box);
+    else if (i < list.length - 1) box.appendChild(document.createTextNode(' '));
+  });
+  return {box, words: out};
+}
+function drawWords(ws, t, end, {hit = []} = {}) {
+  const out = prog(t, end - TIMINGS.exit, end, easeIn);
+  ws.forEach((w, i) => {
+    const k = prog(t, w.at, w.at + 0.5, easeOut);
+    const leave = w.keep ? 0 : prog(t, end - TIMINGS.exit + i * 0.012, end + i * 0.012, easeIn);
+    const s = hit.includes(w.word) ? lerp(1.08, 1, prog(t, w.at, w.at + 0.4, easeOut)) : 1;
+    w.inner.style.transform = `translateY(${(1 - k) * 135 - leave * 135}%) scale(${s})`;
+  });
+  return out;
+}
+const shown = (s, t) => t >= s.start - 0.001 && t < s.end + 0.9;
+
+// phone frame with a screen; geometry set per frame
+function phone(parent, src, aspect) {
+  const p = el('div', 'phone', parent);
+  const sc = el('div', 'screen', p);
+  const img = el('img', '', sc);
+  img.src = src;
+  return {p, sc, img, aspect};
+}
+function placePhone(ph, r, m = 1) {
+  const pad = 12 * m;
+  Object.assign(ph.p.style, {left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', borderRadius: lerp(16, 58, m) + 'px'});
+  Object.assign(ph.sc.style, {left: pad + 'px', top: pad + 'px', width: r.w - 2 * pad + 'px', height: r.h - 2 * pad + 'px', borderRadius: lerp(14, 46, m) + 'px'});
+  ph.img.style.width = r.w - 2 * pad + 'px';
+}
+const phoneRect = (innerW, aspect, cy = 540) => {
+  const w = innerW + 24, h = innerW / aspect + 24;
+  return {x: W - SAFE - w, y: cy - h / 2, w, h};
+};
+const rectOf = (node) => {
+  const a = node.getBoundingClientRect(), s = stage.getBoundingClientRect();
+  return {x: a.left - s.left, y: a.top - s.top, w: a.width, h: a.height};
+};
+const lerpRect = (a, b, k) => ({x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), w: lerp(a.w, b.w, k), h: lerp(a.h, b.h, k)});
+
+const T = TIMINGS;
+const S = {};
+
+// 1 ─ If you're broke / and looking for ways to make money
+S[1] = (() => {
+  const s = T.s1, root = scene();
+  const a = words(root, "If you're broke", {at: s.start + s.broke, size: 168, top: 250, weight: 800, lines: [2]});
+  const b = words(root, 'and looking for ways to make money', {at: s.start + s.words, size: 60, top: 640, weight: 600, color: 'rgba(255,255,255,0.62)', maxW: 760});
+  return (t) => { root.style.display = shown(s, t) ? 'block' : 'none'; drawWords(a.words, t, s.end); drawWords(b.words, t, s.end); };
+})();
+
+// 2 ─ try clipping with WayinVideo and Content Rewards
+S[2] = (() => {
+  const s = T.s2, root = scene();
+  const a = words(root, 'try clipping with', {at: s.start + s.words, size: 72, top: 330, weight: 600, color: 'rgba(255,255,255,0.62)'});
+  const row = el('div', '', root, {position: 'absolute', left: SAFE + 'px', top: '470px', display: 'flex', alignItems: 'baseline', gap: '26px', fontWeight: 800, fontSize: '58px', letterSpacing: '-0.04em', whiteSpace: 'nowrap'});
+  const mk = (txt, color, size) => { const o = el('span', 'w', row, {fontSize: size, color}); const i = el('span', '', o); i.textContent = txt; return {o, inner: i}; };
+  const n1 = mk('WayinVideo', ACCENT), and = mk('and', 'rgba(255,255,255,0.62)', '40px'), n2 = mk('Content Rewards', '#fff');
+  const at = s.start + s.names;
+  S.crName2 = n2.o;
+  return (t) => {
+    root.style.display = shown(s, t) ? 'block' : 'none';
+    drawWords(a.words, t, s.end);
+    const k1 = prog(t, at, at + 0.6, easeOut), k2 = prog(t, at + 0.4, at + 0.8, easeOut), k3 = prog(t, at + 0.8, at + 1.4, easeOut);
+    const out = prog(t, s.end - T.exit, s.end, easeIn);
+    n1.o.style.transform = `translateX(${(1 - k1) * -60}px)`; n1.o.style.opacity = k1 * (1 - out);
+    and.inner.style.transform = `translateY(${(1 - k2) * 135}%)`; and.o.style.opacity = 1 - out;
+    n2.o.style.transform = `translateX(${(1 - k3) * 60}px)`;
+    const m = prog(t, T.s3.start + T.s3.morph, T.s3.start + T.s3.morph + 0.3);
+    n2.o.style.opacity = k3 * (1 - m);
+  };
+})();
+
+// 3 ─ That's literally what I've been doing (phone grows out of "Content Rewards")
+S[3] = (() => {
+  const s = T.s3, root = scene();
+  const a = words(root, "That's literally what I've been doing", {at: s.start + s.words, size: 66, top: 340, maxW: 440, lines: [2, 4]});
+  const ph = phone(root, 'assets/submissions.jpg', 1179 / 1620);
+  const target = phoneRect(440, ph.aspect);
+  return (t) => {
+    root.style.display = shown(s, t) ? 'block' : 'none';
+    drawWords(a.words, t, s.end);
+    const m = prog(t, s.start + s.morph, s.start + s.morph + 0.8);
+    const from = rectOf(S.crName2);
+    placePhone(ph, lerpRect(from, target, m), m);
+    ph.sc.style.opacity = clamp((m - 0.35) / 0.5);
+    ph.p.style.opacity = 1 - prog(t, s.end - T.exit, s.end, easeIn);
+    const push = lerp(1, 1.05, clamp((t - s.start) / (s.end - s.start)));
+    ph.img.style.transform = `scale(${push})`;
+  };
+})();
+
+// 4 ─ and I've been making money from it
+S[4] = (() => {
+  const s = T.s4, root = scene();
+  const a = words(root, "and I've been making money from it", {at: s.start + s.words, size: 108, top: 280, weight: 800, lines: [3, 5]});
+  const key = a.words.filter((w) => w.word === 'making' || w.word === 'money');
+  return (t) => {
+    root.style.display = shown(s, t) ? 'block' : 'none';
+    drawWords(a.words, t, s.end);
+    const h = prog(t, s.start + s.highlight, s.start + s.highlight + 0.4);
+    key.forEach((w) => { w.inner.style.color = `color-mix(in srgb, ${ACCENT} ${h * 100}%, #fff)`; });
+  };
+})();
+
+// 5 ─ You sign up on Content Rewards
+S[5] = (() => {
+  const s = T.s5, root = scene();
+  const a = words(root, 'You sign up on Content Rewards', {at: s.start + s.words, size: 96, top: 360, weight: 800, lines: [4], keep: ['Content', 'Rewards'], accent: []});
+  const key = a.words.filter((w) => w.word === 'Content' || w.word === 'Rewards');
+  S.crName5 = key;
+  return (t) => {
+    root.style.display = shown(s, t) ? 'block' : 'none';
+    drawWords(a.words, t, s.end);
+    const m = prog(t, T.s6.start + T.s6.morph, T.s6.start + T.s6.morph + 0.3);
+    key.forEach((w) => { w.o.style.opacity = 1 - m; });
+  };
+})();
+
+// 6 ─ and find campaigns that fit your niche (scroll recording, scan, 3 highlights)
+S[6] = (() => {
+  const s = T.s6, root = scene();
+  const a = words(root, 'and find campaigns that fit your niche', {at: s.start + s.words, size: 66, top: 330, maxW: 440, lines: [2, 3, 5]});
+  const ph = phone(root, 'assets/scroll/001.jpg', 720 / 1300);
+  const target = phoneRect(440, ph.aspect);
+  const scan = el('div', 'scan', ph.sc);
+  // campaign cards in the settled frame, in 720×1300 source pixels
+  const cards = [[86, 211, 562, 468], [29, 593, 542, 1106], [564, 593, 760, 1106]];
+  const marks = cards.map(() => el('div', 'mark', ph.sc));
+  return (t) => {
+    root.style.display = shown(s, t) ? 'block' : 'none';
+    drawWords(a.words, t, s.end);
+    const both = S.crName5.map((w) => rectOf(w.o));
+    const from = {x: both[0].x, y: both[0].y, w: both[1].x + both[1].w - both[0].x, h: both[0].h};
+    const m = prog(t, s.start + s.morph, s.start + s.morph + 0.8);
+    placePhone(ph, lerpRect(from, target, m), m);
+    ph.sc.style.opacity = clamp((m - 0.35) / 0.5);
+    ph.p.style.opacity = 1 - prog(t, s.end - T.exit, s.end, easeIn);
+    const vt = SCROLL.from + Math.max(0, t - s.start - s.video);
+    const f = Math.min(SCROLL.last, Math.max(1, Math.round(vt * FPS_SOURCE) + 1));
+    S.want6 = `assets/scroll/${String(f).padStart(3, '0')}.jpg`;
+    const k = (440) / 720, sh = 440 / ph.aspect;
+    const sp = prog(t, s.start + s.scan, s.start + s.scan + 0.8);
+    scan.style.top = lerp(-70, sh, sp) + 'px';
+    scan.style.opacity = sp > 0 && sp < 1 ? 1 : 0;
+    marks.forEach((mk, i) => {
+      const c = cards[i], at = s.start + s.marks[i];
+      const q = prog(t, at, at + 0.35, easeOut);
+      Object.assign(mk.style, {left: c[0] * k - 4 + 'px', top: c[1] * k - 4 + 'px', width: (c[2] - c[0]) * k + 8 + 'px', height: (c[3] - c[1]) * k + 8 + 'px',
+        opacity: q, transform: `scale(${lerp(1.04, 1, q)})`});
+    });
+  };
+})();
+
+// 7 ─ All these brands want more people to discover their pages and products
+S[7] = (() => {
+  const s = T.s7, root = scene();
+  const a = words(root, 'All these brands want more people to discover their pages and products', {at: s.start + s.words, size: 84, top: 270, weight: 800, accent: ['discover']});
+  return (t) => {
+    root.style.display = shown(s, t) ? 'block' : 'none';
+    drawWords(a.words, t, s.end);
+    a.words.forEach((w) => { if (w.inner.dataset.accent) w.inner.style.color = ACCENT; });
+  };
+})();
+
+// 8 ─ so they pay | push | creators for views
+S[8] = (() => {
+  const s = T.s8, root = scene();
+  const A = el('div', '', root, {position: 'absolute', inset: 0}), B = el('div', '', root, {position: 'absolute', inset: 0});
+  const a = words(A, 'so they', {at: s.start + s.words, size: 72, top: 300, weight: 600, color: 'rgba(255,255,255,0.62)'});
+  const a2 = words(A, 'pay', {at: s.start + s.words + 2 / T.wps, size: 260, top: 400, weight: 800, color: ACCENT});
+  const pushAt = s.start + s.push;
+  const b = words(B, 'creators for', {at: pushAt + 0.15, size: 72, top: 300, weight: 600, color: 'rgba(255,255,255,0.62)'});
+  const b2 = words(B, 'views', {at: pushAt + 0.15 + 2 / T.wps, size: 260, top: 400, weight: 800, color: ACCENT});
+  return (t) => {
+    root.style.display = shown(s, t) ? 'block' : 'none';
+    // short push + crossfade: slow enough per sub-frame to read as blur, not three copies
+    const p = prog(t, pushAt, pushAt + 0.6);
+    A.style.transform = `translateX(${-360 * p}px)`;
+    A.style.opacity = 1 - clamp(p * 1.8);
+    B.style.transform = `translateX(${360 * (1 - p)}px)`;
+    B.style.opacity = clamp(p * 1.8 - 0.8);
+    drawWords(a.words, t, 1e9); drawWords(a2.words, t, 1e9, {hit: ['pay']});
+    drawWords(b.words, t, s.end); drawWords(b2.words, t, s.end, {hit: ['views']});
+  };
+})();
+
+// 9 ─ Each campaign has its own rate (campaign page zooms to the TikTok rate)
+S[9] = (() => {
+  const s = T.s9, root = scene();
+  const a = words(root, 'Each campaign has its own rate', {at: s.start + s.words, size: 72, top: 340, maxW: 440, weight: 800, lines: [2, 4], accent: ['rate']});
+  const ph = phone(root, 'assets/campaign.jpg', 1180 / 2170);
+  const r = phoneRect(440, ph.aspect);
+  // "Per 1K views $1.00" cell on TikTok, in 1180×2170 source pixels
+  const cell = [50, 980, 410, 1204], focus = [300, 1092];
+  const ring = el('div', 'mark', ph.sc);
+  return (t) => {
+    root.style.display = shown(s, t) ? 'block' : 'none';
+    drawWords(a.words, t, s.end);
+    a.words.forEach((w) => { if (w.inner.dataset.accent) w.inner.style.color = ACCENT; });
+    const k = prog(t, s.start + s.phone, s.start + s.phone + 0.7, easeOut);
+    const out = prog(t, s.end - T.exit, s.end, easeIn);
+    placePhone(ph, {x: r.x, y: r.y + (1 - k) * 60, w: r.w, h: r.h});
+    ph.p.style.opacity = k * (1 - out);
+    const iw = 440, ih = iw / ph.aspect, base = iw / 1180;
+    const z = prog(t, s.start + s.zoom, s.start + s.zoom + 1.1);
+    const sc = lerp(1, 2.3, z);
+    const tx = lerp(0, iw / 2 - focus[0] * base * sc, z), ty = lerp(0, ih / 2 - focus[1] * base * sc, z);
+    ph.img.style.transform = `translate(${tx}px, ${ty}px) scale(${sc})`;
+    const q = prog(t, s.start + s.ring, s.start + s.ring + 0.35, easeOut);
+    const px = (v) => v * base * sc;
+    Object.assign(ring.style, {left: tx + px(cell[0]) - 4 + 'px', top: ty + px(cell[1]) - 4 + 'px', width: px(cell[2] - cell[0]) + 8 + 'px', height: px(cell[3] - cell[1]) + 8 + 'px',
+      opacity: q, transform: `scale(${lerp(1.04, 1, q)})`});
+  };
+})();
+
+// 10 ─ end card
+S[10] = (() => {
+  const s = T.s10, root = scene();
+  const box = el('div', '', root, {position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '18px', fontWeight: 800, letterSpacing: '-0.04em'});
+  const mk = (txt, color, size) => { const o = el('span', 'w', box, {fontSize: size, color}); const i = el('span', '', o); i.textContent = txt; return i; };
+  const n1 = mk('WayinVideo', ACCENT, '104px'), n2 = mk('Content Rewards', '#fff', '104px');
+  return (t) => {
+    root.style.display = t >= s.start - 0.001 ? 'block' : 'none';
+    const at = s.start + s.names;
+    [n1, n2].forEach((n, i) => { const k = prog(t, at + i * 0.18, at + i * 0.18 + 0.6, easeOut); n.style.transform = `translateY(${(1 - k) * 135}%)`; });
+    box.style.opacity = 1 - prog(t, s.start + s.fade, s.end);
+  };
+})();
+
+const scroll6 = () => stage.querySelectorAll('.scene')[5].querySelector('.screen img');
+let fontsReady = document.fonts.load("700 64px 'Inter'").then(() => document.fonts.load("800 64px 'Inter'"));
+
+/** Draw time t (seconds). Pure: no state carried between frames. Resolves when images are decoded. */
+window.seek = async (t) => {
+  await fontsReady;
+  for (let i = 1; i <= 10; i++) S[i](t);
+  const img = scroll6();
+  if (S.want6 && !img.src.endsWith(S.want6)) img.src = S.want6;
+  await Promise.all([...stage.querySelectorAll('img')].map((i) => (i.complete && i.naturalWidth ? Promise.resolve() : i.decode().catch(() => {}))));
+};
+window.DURATION = DURATION;
+
+// live preview when opened directly (capture passes ?capture)
+if (!location.search.includes('capture')) {
+  const t0 = performance.now();
+  const loop = () => { seek(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
